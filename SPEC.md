@@ -2,9 +2,9 @@
 
 ## Purpose
 
-This Chrome/Chromium extension enhances Royal Caribbean and Celebrity Cruises search result pages by calculating cabin-level prices, adding extra sorting controls, and optionally loading all visible result pages.
+This Chrome/Chromium extension enhances Royal Caribbean and Celebrity Cruises search result pages by calculating cabin-level prices, adding extra sorting controls, optionally converting US dollar prices to euros, and optionally loading all visible result pages.
 
-Current extension version: `1.2.0`.
+Current extension version: `1.3.0`.
 
 ## Supported Sites
 
@@ -21,6 +21,8 @@ The extension runs only on Royal Caribbean and Celebrity Cruises domains declare
 - `royalcaribbean.com.mx`
 - `royalcaribbean.com.sg`
 - `celebritycruises.com`
+- `celebrity.com`
+- `api.frankfurter.app` for automatic USD/EUR exchange rate lookup only
 
 ## User-Facing Language
 
@@ -35,6 +37,11 @@ The extension uses `chrome.storage.sync` to save user preferences:
 - `guestMode`
 - `manualGuests`
 - `showPersonNight`
+- `convertUsdToEur`
+- `usdEurRateMode`
+- `manualUsdEurRate`
+
+The extension uses `chrome.storage.local` to cache automatic USD/EUR exchange rate data from Frankfurter for 12 hours.
 
 The extension does not collect or transmit personal data.
 
@@ -55,6 +62,11 @@ Settings:
 - Manual mode allows a guest count from 1 to 12.
 - `Show price per person per night` is a checkbox.
 - `Show price per person per night` defaults to off.
+- `Convert US prices to EUR` is a checkbox.
+- When conversion is enabled, the popup shows automatic/manual exchange rate controls.
+- Automatic exchange rate mode uses Frankfurter's free ECB-based USD/EUR API.
+- Manual exchange rate mode allows entering the EUR value of 1 USD.
+- If automatic lookup fails, the popup shows the lookup error and manual mode remains available.
 - Saving settings shows `Saved`.
 
 ## Price Calculation
@@ -79,6 +91,18 @@ Displayed price box:
 - Show person price per night only when `showPersonNight` is enabled.
 - Do not show the formula/detail line such as `390 € × 3 guests ÷ 7 nights`.
 - Show the fallback occupancy warning only when occupancy is assumed.
+- When USD to EUR conversion is enabled on US pages, calculated extension prices are shown in EUR and original USD calculated values are available via hover tooltip.
+
+## USD To EUR Conversion
+
+When `convertUsdToEur` is enabled and the current site is a supported US Royal Caribbean or Celebrity domain:
+
+- Convert visible `$`, `US$`, and `USD` price text to EUR.
+- Preserve original page styling where prices are split into currency and value spans.
+- Preserve original USD values as hover tooltips.
+- Use automatic USD/EUR exchange rate lookup when `usdEurRateMode` is `auto`.
+- Use `manualUsdEurRate` when `usdEurRateMode` is `manual`.
+- Restore original visible prices and tooltips when conversion is disabled or the rate changes.
 
 ## Extra Sorting Panel
 
@@ -218,7 +242,7 @@ The extension uses chrome.storage to save user preferences, including the guest 
 Use this host permission justification:
 
 ```text
-The extension needs access to Royal Caribbean and Celebrity Cruises search result pages to read visible cruise prices, nights, and occupancy information from the page, calculate cabin totals and nightly prices, add the extra sorting controls, and sort the loaded cruise cards. Access is limited to supported cruise search domains only.
+The extension needs access to Royal Caribbean and Celebrity Cruises search result pages to read visible cruise prices, nights, and occupancy information from the page, calculate cabin totals and nightly prices, optionally convert visible US dollar prices to euros, add the extra sorting controls, and sort the loaded cruise cards. Access is limited to supported cruise search domains only. The extension also requests access to api.frankfurter.app to load the automatic USD/EUR exchange rate when currency conversion is enabled.
 ```
 
 Remote code answer:

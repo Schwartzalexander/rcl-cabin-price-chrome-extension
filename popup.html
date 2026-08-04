@@ -33,6 +33,30 @@
       <span><strong>Show price per person per night</strong><small>Adds the person/night price and sorting options.</small></span>
     </label>
 
+    <label class="option">
+      <input id="convertUsdToEur" type="checkbox">
+      <span><strong>Convert US prices to EUR</strong><small>Replaces visible $/USD prices on Royal and Celebrity US pages.</small></span>
+    </label>
+
+    <div id="currencySettings" class="currency-settings">
+      <label class="option compact">
+        <input type="radio" name="usdEurRateMode" value="auto">
+        <span><strong>Automatic exchange rate</strong><small>Uses Frankfurter's free ECB-based USD/EUR rate.</small></span>
+      </label>
+
+      <label class="option compact">
+        <input type="radio" name="usdEurRateMode" value="manual">
+        <span><strong>Manual exchange rate</strong><small>Use this if automatic lookup fails.</small></span>
+      </label>
+
+      <label class="guest-row">
+        <span>1 USD equals EUR</span>
+        <input id="manualUsdEurRate" type="number" min="0.0001" step="0.0001" placeholder="0.92">
+      </label>
+
+      <div id="rateStatus" class="rate-status" role="status"></div>
+    </div>
+
     <div id="status" role="status"></div>
   </main>
   <script src="popup.js"></script>

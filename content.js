@@ -6,7 +6,18 @@
   const CARD_SELECTOR = '[data-testid^="cruise-card-container_"], [id^="cruise-card_"]';
   const SORT_PANEL_ID = "rclcp-sort-panel";
   const PRICE_BOX_CLASS = "rclcp-price-box";
-  const DEFAULT_SETTINGS = { guestMode: "auto", manualGuests: 2, showPersonNight: false };
+  const DEFAULT_SETTINGS = {
+    guestMode: "auto",
+    manualGuests: 2,
+    showPersonNight: false,
+    convertUsdToEur: false,
+    usdEurRateMode: "auto",
+    manualUsdEurRate: null
+  };
+  const USD_EUR_RATE_KEY = "rclcpUsdEurRate";
+  const USD_EUR_RATE_MAX_AGE = 12 * 60 * 60 * 1000;
+  const USD_PRICE_PATTERN = /(^|[^\w])(?:US\s*\$|\$|USD\s*\$?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?:\s*USD\b)?/g;
+  const USD_SUFFIX_PRICE_PATTERN = /([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*USD\b/g;
 
   let settings = { ...DEFAULT_SETTINGS };
   let scheduled = false;
@@ -15,6 +26,8 @@
   let defaultSortApplied = false;
   let loadAllActive = false;
   let loadAllMissingAttempts = 0;
+  let usdEurRate = null;
+  let appliedUsdEurRate = null;
 
   const i18n = getUiText();
 
@@ -22,18 +35,30 @@
 
   async function init() {
     settings = await loadSettings();
+    await ensureUsdEurRate();
     scheduleProcess();
 
     const observer = new MutationObserver(scheduleProcess);
     observer.observe(document.documentElement, { childList: true, subtree: true });
 
     chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[USD_EUR_RATE_KEY] && settings.usdEurRateMode === "auto") {
+        const rate = Number(changes[USD_EUR_RATE_KEY].newValue?.rate);
+        usdEurRate = Number.isFinite(rate) && rate > 0 ? rate : null;
+        document.querySelectorAll(`.${PRICE_BOX_CLASS}`).forEach((node) => node.remove());
+        scheduleProcess();
+        return;
+      }
+
       if (area !== "sync") return;
       if (changes.guestMode) settings.guestMode = changes.guestMode.newValue;
       if (changes.manualGuests) settings.manualGuests = changes.manualGuests.newValue;
       if (changes.showPersonNight) settings.showPersonNight = changes.showPersonNight.newValue;
+      if (changes.convertUsdToEur) settings.convertUsdToEur = changes.convertUsdToEur.newValue;
+      if (changes.usdEurRateMode) settings.usdEurRateMode = changes.usdEurRateMode.newValue;
+      if (changes.manualUsdEurRate) settings.manualUsdEurRate = changes.manualUsdEurRate.newValue;
       document.querySelectorAll(`.${PRICE_BOX_CLASS}`).forEach((node) => node.remove());
-      scheduleProcess();
+      ensureUsdEurRate().finally(scheduleProcess);
     });
   }
 
@@ -48,6 +73,7 @@
     scheduled = true;
     window.setTimeout(() => {
       scheduled = false;
+      processPageUsdPrices();
       processCards();
       ensureSortPanel();
       applyDefaultSort();
@@ -82,11 +108,12 @@
 
     if (!price || !nights || !guestInfo || guestInfo.count < 1) return;
 
-    const cabinTotal = price.amount * guestInfo.count;
+    const displayedPrice = convertPriceForDisplay(price);
+    const cabinTotal = displayedPrice.amount * guestInfo.count;
     const cabinPerNight = cabinTotal / nights;
-    const personPerNight = price.amount / nights;
+    const personPerNight = displayedPrice.amount / nights;
 
-    sortableUnit.dataset.rclcpPricePerson = String(price.amount);
+    sortableUnit.dataset.rclcpPricePerson = String(displayedPrice.amount);
     sortableUnit.dataset.rclcpCabinTotal = String(cabinTotal);
     sortableUnit.dataset.rclcpCabinNight = String(cabinPerNight);
     sortableUnit.dataset.rclcpPersonNight = String(personPerNight);
@@ -104,15 +131,233 @@
       : "";
 
     const personNight = settings.showPersonNight
-      ? `<div class="rclcp-person-night">${escapeHtml(formatMoney(personPerNight, price.currencyCode, price.symbol))} ${escapeHtml(i18n.perPersonNight)}</div>`
+      ? `<div class="rclcp-person-night">${escapeHtml(formatMoney(personPerNight, displayedPrice.currencyCode, displayedPrice.symbol))} ${escapeHtml(i18n.perPersonNight)}</div>`
+      : "";
+
+    const conversionNote = displayedPrice.converted
+      ? `<div class="rclcp-details">${escapeHtml(i18n.convertedUsd.replace("{rate}", formatRate(displayedPrice.rate)))}</div>`
       : "";
 
     box.innerHTML = `
-      <div class="rclcp-total">${escapeHtml(formatMoney(cabinTotal, price.currencyCode, price.symbol))} ${escapeHtml(i18n.perCabin)}</div>
-      <div class="rclcp-night">${escapeHtml(formatMoney(cabinPerNight, price.currencyCode, price.symbol))} ${escapeHtml(i18n.perCabinNight)}</div>
+      <div class="rclcp-total">${escapeHtml(formatMoney(cabinTotal, displayedPrice.currencyCode, displayedPrice.symbol))} ${escapeHtml(i18n.perCabin)}</div>
+      <div class="rclcp-night">${escapeHtml(formatMoney(cabinPerNight, displayedPrice.currencyCode, displayedPrice.symbol))} ${escapeHtml(i18n.perCabinNight)}</div>
       ${personNight}
+      ${conversionNote}
       ${warning}
     `;
+
+    box.title = displayedPrice.converted
+      ? [
+        `${formatMoney(price.amount * guestInfo.count, price.currencyCode, price.symbol)} ${i18n.perCabin}`,
+        `${formatMoney((price.amount * guestInfo.count) / nights, price.currencyCode, price.symbol)} ${i18n.perCabinNight}`,
+        ...(settings.showPersonNight ? [`${formatMoney(price.amount / nights, price.currencyCode, price.symbol)} ${i18n.perPersonNight}`] : [])
+      ].join("\n")
+      : "";
+  }
+
+  async function ensureUsdEurRate() {
+    if (!shouldConvertUsdToEur()) {
+      usdEurRate = null;
+      return;
+    }
+
+    if (settings.usdEurRateMode === "manual") {
+      const manualRate = Number(settings.manualUsdEurRate);
+      usdEurRate = Number.isFinite(manualRate) && manualRate > 0 ? manualRate : null;
+      return;
+    }
+
+    const cached = await readCachedUsdEurRate();
+    if (cached) {
+      usdEurRate = cached;
+      return;
+    }
+
+    try {
+      const response = await fetch("https://api.frankfurter.app/latest?from=USD&to=EUR");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const rate = Number(data?.rates?.EUR);
+      if (!Number.isFinite(rate) || rate <= 0) throw new Error("Invalid USD/EUR rate");
+      usdEurRate = rate;
+      chrome.storage.local.set({ [USD_EUR_RATE_KEY]: { rate, timestamp: Date.now(), error: null } });
+    } catch (error) {
+      console.debug("Cruise Cabin Price: unable to load USD/EUR rate", error);
+      usdEurRate = null;
+      chrome.storage.local.set({ [USD_EUR_RATE_KEY]: { rate: null, timestamp: Date.now(), error: error.message } });
+    }
+  }
+
+  function readCachedUsdEurRate() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(USD_EUR_RATE_KEY, (value) => {
+        const cached = value?.[USD_EUR_RATE_KEY];
+        const rate = Number(cached?.rate);
+        const timestamp = Number(cached?.timestamp);
+        const fresh = Number.isFinite(timestamp) && Date.now() - timestamp < USD_EUR_RATE_MAX_AGE;
+        resolve(Number.isFinite(rate) && rate > 0 && fresh ? rate : null);
+      });
+    });
+  }
+
+  function convertPriceForDisplay(price) {
+    if (!shouldConvertUsdToEur() || price.currencyCode !== "USD" || !usdEurRate) return price;
+    return { amount: price.amount * usdEurRate, symbol: "€", currencyCode: "EUR", converted: true, rate: usdEurRate };
+  }
+
+  function processPageUsdPrices() {
+    if (!shouldConvertUsdToEur() || !usdEurRate) {
+      restoreConvertedUsdPrices();
+      appliedUsdEurRate = null;
+      return;
+    }
+
+    if (appliedUsdEurRate !== usdEurRate) {
+      restoreConvertedUsdPrices();
+      appliedUsdEurRate = usdEurRate;
+    }
+
+    convertRoyalSplitPriceElements(document.body);
+    convertSplitUsdElements(document.body);
+    convertUsdTextNodes(document.body);
+  }
+
+  function restoreConvertedUsdPrices() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      if (node.rclcpOriginalUsdText) {
+        node.nodeValue = node.rclcpOriginalUsdText;
+        delete node.rclcpOriginalUsdText;
+        restoreTitle(node.parentElement);
+      }
+      node = walker.nextNode();
+    }
+
+    document.querySelectorAll("[data-rclcp-original-usd-text]").forEach((node) => {
+      if (node.dataset.rclcpOriginalUsdHtml) {
+        node.innerHTML = node.dataset.rclcpOriginalUsdHtml;
+        delete node.dataset.rclcpOriginalUsdHtml;
+      } else {
+        node.textContent = node.dataset.rclcpOriginalUsdText;
+      }
+      restoreTitle(node);
+      delete node.dataset.rclcpOriginalUsdText;
+    });
+  }
+
+  function convertUsdTextNodes(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !containsUsdPrice(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+        return shouldSkipUsdConversionNode(node.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+
+    let node = walker.nextNode();
+    while (node) {
+      const original = node.rclcpOriginalUsdText || node.nodeValue;
+      const converted = convertUsdPriceText(original);
+      if (converted !== original) {
+        node.rclcpOriginalUsdText = original;
+        node.nodeValue = converted;
+        setOriginalPriceTitle(node.parentElement, original);
+      }
+      node = walker.nextNode();
+    }
+  }
+
+  function convertSplitUsdElements(root) {
+    root.querySelectorAll("span, p, div, strong, b").forEach((node) => {
+      if (node.querySelector?.('[data-testid^="cruise-price-label-"]')) return;
+      if (node.dataset.rclcpOriginalUsdText || shouldSkipUsdConversionNode(node)) return;
+      if (!isCompactPriceElement(node)) return;
+
+      const original = normalizeText(node.textContent);
+      const converted = convertUsdPriceText(original);
+      if (converted === original) return;
+
+      node.dataset.rclcpOriginalUsdText = original;
+      setOriginalPriceTitle(node, original);
+      node.textContent = converted;
+    });
+  }
+
+  function convertRoyalSplitPriceElements(root) {
+    root.querySelectorAll('[data-testid^="cruise-price-label-"]').forEach((node) => {
+      if (node.dataset.rclcpOriginalUsdText || shouldSkipUsdConversionNode(node)) return;
+
+      const text = normalizeText(node.textContent);
+      const match = text.match(/^(?:US\s*\$|\$|USD\s*\$?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)$/);
+      if (!match) return;
+
+      const convertedAmount = parseLocalizedNumber(match[1]) * usdEurRate;
+      const spans = node.querySelectorAll("span");
+      node.dataset.rclcpOriginalUsdText = text;
+      node.dataset.rclcpOriginalUsdHtml = node.innerHTML;
+      setOriginalPriceTitle(node, text);
+
+      if (spans.length >= 2) {
+        spans[0].textContent = "€";
+        spans[1].textContent = formatNumber(convertedAmount);
+        return;
+      }
+
+      node.textContent = formatMoney(convertedAmount, "EUR", "€");
+    });
+  }
+
+  function isCompactPriceElement(node) {
+    const text = normalizeText(node.textContent);
+    if (text.length < 2 || text.length > 80 || !containsUsdPrice(text)) return false;
+    const children = [...node.children];
+    if (!children.length) return false;
+    return children.every((child) => ["SPAN", "SUP", "SUB", "STRONG", "B"].includes(child.tagName));
+  }
+
+  function shouldSkipUsdConversionNode(node) {
+    return !node || node.closest(`script, style, noscript, textarea, input, select, option, svg, canvas, .${PRICE_BOX_CLASS}, #${SORT_PANEL_ID}`);
+  }
+
+  function setOriginalPriceTitle(node, originalText) {
+    if (!node || node.dataset.rclcpOriginalTitle !== undefined) return;
+    node.dataset.rclcpOriginalTitle = node.getAttribute("title") || "";
+    node.title = `${i18n.originalPrice}: ${normalizeText(originalText)}`;
+  }
+
+  function restoreTitle(node) {
+    if (node.dataset.rclcpOriginalTitle === undefined) return;
+    if (node.dataset.rclcpOriginalTitle) {
+      node.title = node.dataset.rclcpOriginalTitle;
+    } else {
+      node.removeAttribute("title");
+    }
+    delete node.dataset.rclcpOriginalTitle;
+  }
+
+  function containsUsdPrice(text) {
+    USD_PRICE_PATTERN.lastIndex = 0;
+    USD_SUFFIX_PRICE_PATTERN.lastIndex = 0;
+    return USD_PRICE_PATTERN.test(text) || USD_SUFFIX_PRICE_PATTERN.test(text);
+  }
+
+  function convertUsdPriceText(text) {
+    USD_PRICE_PATTERN.lastIndex = 0;
+    USD_SUFFIX_PRICE_PATTERN.lastIndex = 0;
+    return text
+      .replace(USD_PRICE_PATTERN, (_match, prefix, amount) => `${prefix}${formatMoney(parseLocalizedNumber(amount) * usdEurRate, "EUR", "€")}`)
+      .replace(USD_SUFFIX_PRICE_PATTERN, (_match, amount) => formatMoney(parseLocalizedNumber(amount) * usdEurRate, "EUR", "€"));
+  }
+
+  function shouldConvertUsdToEur() {
+    return Boolean(settings.convertUsdToEur) && isUsCruiseSite();
+  }
+
+  function isUsCruiseSite() {
+    const host = location.hostname.toLowerCase();
+    return host === "royalcaribbean.com" || host.endsWith(".royalcaribbean.com") ||
+      host === "celebritycruises.com" || host.endsWith(".celebritycruises.com") ||
+      host === "celebrity.com" || host.endsWith(".celebrity.com");
   }
 
   function placePriceBox(box, detailsRoot, priceElement) {
@@ -618,6 +863,14 @@
     return currencyCode ? formatted : `${formatted} ${fallbackSymbol}`;
   }
 
+  function formatNumber(amount) {
+    return new Intl.NumberFormat(detectLocale(), { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount);
+  }
+
+  function formatRate(rate) {
+    return new Intl.NumberFormat(detectLocale(), { maximumFractionDigits: 4 }).format(rate);
+  }
+
   function getUiText() {
     return {
       perCabin: "per cabin", perCabinNight: "per cabin/night", perPersonNight: "per person/night",
@@ -628,7 +881,8 @@
       cabinTotalAsc: "Total cabin price – lowest first", cabinTotalDesc: "Total cabin price – highest first",
       nightsAsc: "Nights – shortest first", nightsDesc: "Nights – longest first", loadedCount: "{count} loaded cruises",
       loadMore: "Load more", loadAll: "Load all", resort: "Sort again", allLoaded: "All cruises are loaded",
-      loadingMore: "Loading more cruises ...", loadingAll: "Loading all cruises ..."
+      loadingMore: "Loading more cruises ...", loadingAll: "Loading all cruises ...", convertedUsd: "Converted from USD at 1 USD = {rate} EUR.",
+      originalPrice: "Original price"
     };
   }
 

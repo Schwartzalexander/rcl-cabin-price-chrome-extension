@@ -1,13 +1,18 @@
-body { margin: 0; min-width: 340px; background: #f5f7fb; color: #071d49; font: 14px/1.4 Arial, sans-serif; }
+body { margin: 0; min-width: 360px; background: #f5f7fb; color: #071d49; font: 14px/1.4 Arial, sans-serif; }
 main { padding: 16px; }
 h1 { margin: 0 0 6px; font-size: 20px; }
 h2 { margin: 14px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #40577a; }
 p { margin: 0 0 12px; }
 .intro { padding-bottom: 12px; border-bottom: 1px solid #d6e0ee; color: #40577a; }
 .option { display: flex; gap: 9px; margin: 8px 0; padding: 10px; border: 1px solid #c7d3e5; border-radius: 6px; background: white; cursor: pointer; }
+.option.compact { margin: 6px 0; padding: 8px; }
 .option input { margin-top: 3px; }
 .option span { display: flex; flex-direction: column; }
 .option small { color: #59677d; margin-top: 2px; }
 .guest-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .guest-row input { width: 70px; padding: 6px; border: 1px solid #9eb0c9; border-radius: 4px; }
+.currency-settings { margin: 8px 0 12px; padding: 10px; border: 1px solid #d6e0ee; border-radius: 6px; background: #eef4fb; }
+.currency-settings[hidden] { display: none; }
+.currency-settings .guest-row input { width: 92px; }
+.rate-status { min-height: 18px; margin-top: 8px; color: #40577a; font-size: 12px; }
 #status { min-height: 20px; margin-top: 10px; color: #176b35; font-weight: 700; }
