@@ -13,6 +13,26 @@
 }
 
 .rclcp-price-box--fallback { margin-top: 12px; }
+.rclcp-itinerary-actions {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  width: max-content;
+  max-width: 100%;
+}
+.rclcp-itinerary-actions > [data-testid="view-itinerary-link"],
+.rclcp-itinerary-actions > [data-testid="view-sailings-button"] {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  white-space: nowrap;
+}
+.rclcp-price-box {
+  width: fit-content;
+  max-width: min(260px, 100%);
+  overflow-wrap: anywhere;
+}
 .rclcp-total { font-size: 16px; font-weight: 750; }
 .rclcp-night { margin-top: 2px; font-size: 14px; font-weight: 700; }
 .rclcp-person-night { margin-top: 2px; font-size: 13px; font-weight: 600; }
@@ -33,6 +53,14 @@
   font-family: inherit;
   font-size: 14px;
   box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.rclcp-sort-panel--itinerary {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap;
+  margin: 8px 0 16px;
 }
 
 .rclcp-sort-panel label { font-weight: 700; white-space: nowrap; }
@@ -68,4 +96,6 @@
 @media (max-width: 700px) {
   .rclcp-sort-panel { display: flex; align-items: stretch; flex-direction: column; }
   .rclcp-sort-panel select { min-width: 0; width: 100%; }
+  .rclcp-sort-panel--itinerary { align-items: stretch; }
+  .rclcp-sort-panel--itinerary .rclcp-sort-count { white-space: normal; }
 }

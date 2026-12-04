@@ -2,8 +2,9 @@
   "use strict";
 
   const PRICE_SELECTOR = '[data-testid^="cruise-price-label-"]';
+  const NEW_PRICE_SELECTOR = '[data-testid="price-amount"]';
   const AVG_LABEL_SELECTOR = '[data-testid^="cruise-price-avg-label-"]';
-  const CARD_SELECTOR = '[data-testid^="cruise-card-container_"], [id^="cruise-card_"]';
+  const CARD_SELECTOR = '[data-testid^="cruise-card-container_"], [id^="cruise-card_"], article[data-testid="itinerary-card"]';
   const SORT_PANEL_ID = "rclcp-sort-panel";
   const PRICE_BOX_CLASS = "rclcp-price-box";
   const DEFAULT_SETTINGS = {
@@ -361,6 +362,11 @@
   }
 
   function placePriceBox(box, detailsRoot, priceElement) {
+    if (detailsRoot.matches('article[data-testid="itinerary-card"]')) {
+      const actions = detailsRoot.querySelector('[data-testid="view-itinerary-link"]')?.parentElement;
+      if (actions) actions.classList.add("rclcp-itinerary-actions");
+    }
+
     const buttons = findCardButtons(detailsRoot);
     if (priceElement.dataset.rclcpFallbackPrice === "true" && buttons) {
       buttons.insertAdjacentElement("afterend", box);
@@ -395,7 +401,7 @@
   }
 
   function getPriceElements() {
-    const elements = new Set(document.querySelectorAll(PRICE_SELECTOR));
+    const elements = new Set(document.querySelectorAll(`${PRICE_SELECTOR}, ${NEW_PRICE_SELECTOR}`));
 
     document.querySelectorAll("p, span, div").forEach((node) => {
       const text = normalizeText(node.textContent);
@@ -416,7 +422,7 @@
 
     while (current.parentElement && current.parentElement !== document.body) {
       const parent = current.parentElement;
-      const priceCount = parent.querySelectorAll(PRICE_SELECTOR).length;
+      const priceCount = parent.querySelectorAll(`${PRICE_SELECTOR}, ${NEW_PRICE_SELECTOR}`).length;
 
       if (priceCount !== 1) break;
       best = parent;
@@ -440,6 +446,10 @@
   }
 
   function readPrice(priceElement, detailsRoot) {
+    if (priceElement.matches(NEW_PRICE_SELECTOR)) {
+      return readPriceFromText(priceElement.textContent || "");
+    }
+
     const spans = priceElement.querySelectorAll("span");
     if (spans.length >= 2) {
       const symbol = spans[0].textContent.trim();
@@ -451,7 +461,7 @@
   }
 
   function readPriceFromText(text) {
-    const afterAverageLabel = normalizeText(text).split(/avg\s+per\s+person\*?\s+for/i).pop() || text;
+    const afterAverageLabel = normalizeText(text).split(/(?:avg\s+per\s+person|durchschn\.\s*pro\s*person)\*?\s+für/i).pop() || text;
     const symbolMatch = afterAverageLabel.match(/(US\$|A\$|C\$|R\$|[$€£])\s*([\d.,]+)(?:\s*(USD|EUR|GBP|AUD|CAD|BRL|SGD))?/i);
     if (symbolMatch) {
       const amount = parseLocalizedNumber(symbolMatch[2]);
@@ -467,6 +477,19 @@
   }
 
   function readNights(priceElement, card) {
+    const packageCode = card.getAttribute("data-package-code") || "";
+    const packageNights = packageCode.match(/^[A-Z]{2}(\d{1,3})[A-Z]/i);
+    if (packageNights) {
+      const result = Number.parseInt(packageNights[1], 10);
+      if (result > 0 && result < 200) return result;
+    }
+
+    const startDate = Date.parse(card.getAttribute("data-start-date") || "");
+    const endDate = Date.parse(card.getAttribute("data-end-date") || "");
+    if (Number.isFinite(startDate) && Number.isFinite(endDate) && endDate > startDate) {
+      return Math.round((endDate - startDate) / 86400000);
+    }
+
     const testId = priceElement.getAttribute("data-testid") || "";
     const itineraryCode = testId.replace(/^cruise-price-label-/, "").split("-")[0];
     const codeMatch = itineraryCode.match(/^[A-Z]{2}(\d{2,3})[A-Z]{3}/i);
@@ -484,7 +507,8 @@
       return { count: clampGuestCount(settings.manualGuests), source: "manual", assumed: false };
     }
 
-    const occupancyText = detailsRoot.querySelector(AVG_LABEL_SELECTOR)?.nextElementSibling?.textContent?.trim() || "";
+    const occupancyText = detailsRoot.querySelector('[data-testid="guest-count-label"]')?.textContent?.trim() ||
+      detailsRoot.querySelector(AVG_LABEL_SELECTOR)?.nextElementSibling?.textContent?.trim() || "";
     const fromCard = parseGuestCount(occupancyText);
     if (fromCard) return { count: fromCard, source: "card", assumed: false };
 
@@ -504,7 +528,7 @@
 
   function parseGuestCount(text) {
     if (!text) return null;
-    const adults = firstInt(text, [/(\d+)\s*(?:erwachsene[nr]?|adults?|adultes?|adultos?|adulti|adultos?)/i]);
+    const adults = firstInt(text, [/(\d+)\s*(?:erwachsene[nr]?|adult(?:e|s)?|adultes?|adultos?|adulti)/i]);
     const children = firstInt(text, [/(\d+)\s*(?:kinder?|kind|children|child|kids?|enfants?|niños?|niñas?|bambini?|crianças?)/i]);
     const infants = firstInt(text, [/(\d+)\s*(?:babys?|babies|infants?)/i]);
     if (adults !== null) return adults + (children || 0) + (infants || 0);
@@ -616,6 +640,13 @@
   }
 
   function placeSortPanel(panel) {
+    const newLayoutCard = document.querySelector('article[data-testid="itinerary-card"]');
+    if (newLayoutCard?.parentElement) {
+      if (panel.nextElementSibling !== newLayoutCard) newLayoutCard.parentElement.insertBefore(panel, newLayoutCard);
+      panel.classList.add("rclcp-sort-panel--itinerary");
+      return;
+    }
+
     const heading = findResultsHeading();
     const titleRow = heading?.closest('[data-testid="number-results-label"]');
     if (titleRow) {

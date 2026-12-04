@@ -4,7 +4,7 @@
 
 This Chrome/Chromium extension enhances Royal Caribbean and Celebrity Cruises search result pages by calculating cabin-level prices, adding extra sorting controls, optionally converting US dollar prices to euros, and optionally loading all visible result pages.
 
-Current extension version: `1.3.0`.
+Current extension version: `1.4.0`.
 
 ## Supported Sites
 
@@ -77,6 +77,8 @@ For each loaded cruise card:
 
 - Read the visible per-person average price from the cruise card price label.
 - Prefer stable `data-testid` price labels when available.
+- Support the newer Royal Caribbean itinerary-card layout using `article[data-testid="itinerary-card"]`, `[data-testid="price-amount"]`, and `[data-testid="guest-count-label"]`, while retaining the legacy selectors.
+- Read nights from the new card's `data-package-code` or start/end dates before falling back to legacy itinerary codes and visible text.
 - If Celebrity Cruises renders cards without those price `data-testid`s, fall back to visible text detection around `AVG PER PERSON* FOR`, the occupancy line, and the visible currency/price.
 - Determine the number of nights from the itinerary code or visible card text.
 - Determine guest count from manual setting, card occupancy, URL params, visible filters, or fallback to 2 guests.
